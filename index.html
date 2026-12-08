@@ -1,0 +1,694 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<meta name="description" content="Draw your signature and save it as a transparent PNG or JPG. Nothing is uploaded.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src blob: data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Signature Pad</title>
+<style>
+  :root {
+    --bg: #f4f0e8;
+    --paper: #fbf9f4;
+    --ink: #141414;
+    --muted: #6f6a61;
+    --line: #ddd6c8;
+    --line-strong: #bdb4a3;
+    --btn: #ffffff;
+    --btn-primary: #141414;
+    --btn-primary-text: #f7f3ea;
+    --radius: 12px;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    overscroll-behavior: none;
+  }
+  body {
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    min-height: 100vh;
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+  }
+  .app {
+    width: 100%;
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: max(20px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    gap: 14px;
+  }
+  header { text-align: center; padding-top: 6px; }
+  h1 {
+    margin: 0;
+    font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Times New Roman", serif;
+    font-weight: 500;
+    font-size: clamp(26px, 4.5vw, 36px);
+    letter-spacing: 0.01em;
+  }
+  .privacy { margin: 6px 0 0; color: var(--muted); font-size: 14px; }
+
+  .pad-wrap {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 260px;
+    height: 52vh;
+    height: 52dvh;
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    box-shadow: 0 1px 0 rgba(0,0,0,0.02), 0 10px 30px -18px rgba(0,0,0,0.18);
+    overflow: hidden;
+  }
+  canvas#pad {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    cursor: crosshair;
+  }
+  .baseline {
+    position: absolute;
+    left: 6%;
+    right: 6%;
+    bottom: 24%;
+    border-bottom: 1px solid var(--line);
+    pointer-events: none;
+  }
+  .baseline::before {
+    content: "\00D7";
+    position: absolute;
+    left: 0;
+    bottom: 2px;
+    color: var(--line-strong);
+    font-size: 16px;
+    line-height: 1;
+    font-family: Georgia, serif;
+  }
+  .hint {
+    position: absolute;
+    left: 0; right: 0;
+    top: 42%;
+    text-align: center;
+    color: #a39c8e;
+    font-family: "Iowan Old Style", Palatino, Georgia, serif;
+    font-style: italic;
+    font-size: 18px;
+    pointer-events: none;
+    transition: opacity .2s ease;
+  }
+  .pad-wrap.has-ink .hint { opacity: 0; }
+
+  .toolbar, .exports {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 18px;
+    align-items: center;
+    justify-content: center;
+  }
+  .group { display: flex; align-items: center; gap: 8px; }
+  .label {
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: var(--muted);
+  }
+  button {
+    font: inherit;
+    font-size: 15px;
+    color: var(--ink);
+    background: var(--btn);
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    padding: 10px 18px;
+    min-height: 44px;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: background .15s ease, border-color .15s ease, opacity .15s ease;
+  }
+  button:hover:not(:disabled) { border-color: var(--ink); }
+  button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  button:disabled { opacity: 0.4; cursor: default; }
+  button.primary {
+    background: var(--btn-primary);
+    color: var(--btn-primary-text);
+    border-color: var(--btn-primary);
+  }
+  button.primary:hover:not(:disabled) { background: #000; }
+
+  .seg {
+    display: inline-flex;
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    overflow: hidden;
+    background: var(--btn);
+  }
+  .seg button {
+    border: 0;
+    border-radius: 0;
+    padding: 10px 14px;
+    min-width: 44px;
+  }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button[aria-pressed="true"] { background: #e6dfd0; }
+  .seg button[data-color] { min-width: 56px; }
+  .seg button[data-size] { min-width: 52px; }
+
+  .swatch {
+    display: inline-block;
+    width: 16px; height: 16px;
+    border-radius: 50%;
+    vertical-align: -3px;
+    border: 1px solid rgba(0,0,0,0.15);
+  }
+  .dot { display: inline-block; border-radius: 50%; background: currentColor; vertical-align: middle; }
+  .dot.thin { width: 4px; height: 4px; }
+  .dot.medium { width: 7px; height: 7px; }
+  .dot.bold { width: 11px; height: 11px; }
+
+  .toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 15px;
+    min-height: 44px;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .toggle input { width: 18px; height: 18px; accent-color: var(--ink); margin: 0; }
+
+  .status {
+    min-height: 20px;
+    text-align: center;
+    font-size: 14px;
+    color: var(--muted);
+    margin: 0;
+  }
+  [hidden] { display: none !important; }
+
+  @media (max-width: 560px) {
+    .pad-wrap { height: 46dvh; min-height: 230px; }
+    .toolbar, .exports { gap: 8px 12px; }
+    button { padding: 10px 15px; }
+  }
+  @media (orientation: landscape) and (max-height: 500px) {
+    .pad-wrap { height: 55dvh; min-height: 180px; }
+  }
+</style>
+</head>
+<body>
+<main class="app">
+  <header>
+    <h1>Signature Pad</h1>
+    <p class="privacy">Your signature stays on this device. Nothing is uploaded.</p>
+  </header>
+
+  <section class="pad-wrap" id="padWrap" aria-label="Signature drawing area">
+    <canvas id="pad" role="img" aria-label="Signature canvas. Draw your signature here with a finger, stylus or mouse."></canvas>
+    <div class="baseline" aria-hidden="true"></div>
+    <div class="hint" aria-hidden="true">Sign here</div>
+  </section>
+
+  <div class="toolbar" role="group" aria-label="Drawing tools">
+    <div class="group">
+      <button type="button" id="undoBtn" disabled>Undo</button>
+      <button type="button" id="clearBtn" disabled>Clear</button>
+    </div>
+    <div class="group">
+      <span class="label" id="colorLabel">Ink</span>
+      <div class="seg" role="group" aria-labelledby="colorLabel">
+        <button type="button" data-color="#141414" aria-pressed="true" aria-label="Black ink"><span class="swatch" style="background:#141414"></span></button>
+        <button type="button" data-color="#14285a" aria-pressed="false" aria-label="Dark blue ink"><span class="swatch" style="background:#14285a"></span></button>
+      </div>
+    </div>
+    <div class="group">
+      <span class="label" id="thickLabel">Pen</span>
+      <div class="seg" role="group" aria-labelledby="thickLabel">
+        <button type="button" data-size="thin" aria-pressed="false" aria-label="Thin pen"><span class="dot thin"></span></button>
+        <button type="button" data-size="medium" aria-pressed="true" aria-label="Medium pen"><span class="dot medium"></span></button>
+        <button type="button" data-size="bold" aria-pressed="false" aria-label="Bold pen"><span class="dot bold"></span></button>
+      </div>
+    </div>
+  </div>
+
+  <div class="exports" role="group" aria-label="Export">
+    <button type="button" id="pngBtn" class="primary" disabled>Download PNG</button>
+    <button type="button" id="jpgBtn" disabled>Download JPG</button>
+    <button type="button" id="shareBtn" hidden disabled>Share / Send</button>
+    <button type="button" id="copyBtn" hidden disabled>Copy image</button>
+    <label class="toggle"><input type="checkbox" id="whiteBg"> White background</label>
+  </div>
+
+  <p class="status" id="status" role="status" aria-live="polite"></p>
+</main>
+
+<script>
+(function () {
+  'use strict';
+
+  var canvas = document.getElementById('pad');
+  var wrap = document.getElementById('padWrap');
+  var ctx = canvas.getContext('2d');
+
+  var undoBtn = document.getElementById('undoBtn');
+  var clearBtn = document.getElementById('clearBtn');
+  var pngBtn = document.getElementById('pngBtn');
+  var jpgBtn = document.getElementById('jpgBtn');
+  var shareBtn = document.getElementById('shareBtn');
+  var copyBtn = document.getElementById('copyBtn');
+  var whiteBg = document.getElementById('whiteBg');
+  var statusEl = document.getElementById('status');
+
+  // Strokes are stored in CSS pixels relative to the pad.
+  // Each point: { x, y, w } where w is the full stroke width at that point.
+  var strokes = [];
+  var current = null;
+  var activePointerId = null;
+
+  var penColor = '#141414';
+  var penSize = 'medium';
+  var SIZE_BASE = { thin: 1.6, medium: 2.8, bold: 4.8 }; // CSS px at reference width
+  var cssW = 0, cssH = 0, dpr = 1;
+  var lastInput = null; // { x, y, t, pressure, type }
+
+  function sizeScale() {
+    // Keep pen weight proportional to pad width, within sensible bounds.
+    return Math.max(0.8, Math.min(1.6, cssW / 700));
+  }
+
+  // ---------- Sizing ----------
+  function resize() {
+    var rect = wrap.getBoundingClientRect();
+    var newW = Math.max(1, rect.width);
+    var newH = Math.max(1, rect.height);
+    var newDpr = Math.max(1, window.devicePixelRatio || 1);
+
+    if (cssW > 0 && cssH > 0 && (newW !== cssW || newH !== cssH)) {
+      // Rescale existing strokes uniformly and recenter so rotation keeps the shape.
+      var s = Math.min(newW / cssW, newH / cssH);
+      var ox = (newW - cssW * s) / 2;
+      var oy = (newH - cssH * s) / 2;
+      strokes.forEach(function (st) {
+        st.points.forEach(function (p) {
+          p.x = p.x * s + ox;
+          p.y = p.y * s + oy;
+          p.w = p.w * s;
+        });
+      });
+    }
+    cssW = newW; cssH = newH; dpr = newDpr;
+    canvas.width = Math.round(cssW * dpr);
+    canvas.height = Math.round(cssH * dpr);
+    redraw();
+  }
+
+  // ---------- Rendering ----------
+  // Draws one stroke as a filled variable-width outline with quadratic smoothing and round caps.
+  function drawStroke(c, st, scale, offX, offY) {
+    var pts = st.points;
+    var n = pts.length;
+    if (n === 0) return;
+    c.fillStyle = st.color;
+
+    function X(p) { return (p.x - offX) * scale; }
+    function Y(p) { return (p.y - offY) * scale; }
+
+    if (n === 1 || (n === 2 && dist(pts[0], pts[1]) < 0.5)) {
+      c.beginPath();
+      c.arc(X(pts[0]), Y(pts[0]), Math.max(0.5, pts[0].w * scale / 2), 0, Math.PI * 2);
+      c.fill();
+      return;
+    }
+
+    // Build left/right outline points using averaged normals.
+    var left = [], right = [];
+    for (var i = 0; i < n; i++) {
+      var prev = pts[Math.max(0, i - 1)];
+      var next = pts[Math.min(n - 1, i + 1)];
+      var dx = next.x - prev.x, dy = next.y - prev.y;
+      var len = Math.hypot(dx, dy);
+      if (len === 0) {
+        // Look further out for a direction.
+        for (var k = 2; k < n && len === 0; k++) {
+          prev = pts[Math.max(0, i - k)];
+          next = pts[Math.min(n - 1, i + k)];
+          dx = next.x - prev.x; dy = next.y - prev.y;
+          len = Math.hypot(dx, dy);
+        }
+      }
+      if (len === 0) { dx = 1; dy = 0; len = 1; }
+      var nx = -dy / len, ny = dx / len;
+      var hw = pts[i].w / 2;
+      left.push({ x: X(pts[i]) + nx * hw * scale, y: Y(pts[i]) + ny * hw * scale });
+      right.push({ x: X(pts[i]) - nx * hw * scale, y: Y(pts[i]) - ny * hw * scale });
+    }
+
+    c.beginPath();
+    traceSmooth(c, left, true);
+    traceSmooth(c, right.slice().reverse(), false);
+    c.closePath();
+    c.fill();
+
+    // Round caps at both ends.
+    var a = pts[0], b = pts[n - 1];
+    c.beginPath();
+    c.arc(X(a), Y(a), a.w * scale / 2, 0, Math.PI * 2);
+    c.fill();
+    c.beginPath();
+    c.arc(X(b), Y(b), b.w * scale / 2, 0, Math.PI * 2);
+    c.fill();
+  }
+
+  // Trace a polyline with quadratic curves through midpoints.
+  function traceSmooth(c, arr, start) {
+    var n = arr.length;
+    if (start) c.moveTo(arr[0].x, arr[0].y);
+    else c.lineTo(arr[0].x, arr[0].y);
+    if (n === 2) { c.lineTo(arr[1].x, arr[1].y); return; }
+    for (var i = 1; i < n - 1; i++) {
+      var mx = (arr[i].x + arr[i + 1].x) / 2;
+      var my = (arr[i].y + arr[i + 1].y) / 2;
+      c.quadraticCurveTo(arr[i].x, arr[i].y, mx, my);
+    }
+    c.lineTo(arr[n - 1].x, arr[n - 1].y);
+  }
+
+  function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+
+  function redraw() {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    strokes.forEach(function (st) { drawStroke(ctx, st, 1, 0, 0); });
+    if (current) drawStroke(ctx, current, 1, 0, 0);
+    updateUI();
+  }
+
+  function hasInk() { return strokes.length > 0 || (current && current.points.length > 0); }
+
+  function updateUI() {
+    var ink = hasInk();
+    wrap.classList.toggle('has-ink', !!ink);
+    undoBtn.disabled = strokes.length === 0 && !current;
+    clearBtn.disabled = !ink;
+    pngBtn.disabled = !ink;
+    jpgBtn.disabled = !ink;
+    shareBtn.disabled = !ink;
+    copyBtn.disabled = !ink;
+  }
+
+  // ---------- Input ----------
+  function localPoint(e) {
+    var r = canvas.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
+
+  // Stroke width from speed (faster = thinner) and, for stylus, pressure.
+  function widthFor(p, prev, type) {
+    var base = SIZE_BASE[penSize] * sizeScale();
+    var factor = 1;
+    if (prev) {
+      var dt = Math.max(1, p.t - prev.t);
+      var v = dist(p, prev) / dt; // CSS px per ms
+      var vn = Math.min(1, v / 2.5);
+      factor = 1.2 - 0.6 * vn; // 1.2 (slow) .. 0.6 (fast)
+    }
+    if (type === 'pen' && p.pressure > 0) {
+      factor = factor * 0.5 + p.pressure * 1.1;
+    }
+    var w = base * factor;
+    if (prev && prev.w) w = prev.w * 0.65 + w * 0.35; // smooth width changes
+    return Math.max(base * 0.35, Math.min(base * 1.7, w));
+  }
+
+  function addSample(e) {
+    var lp = localPoint(e);
+    var t = (typeof e.timeStamp === 'number' && e.timeStamp > 0) ? e.timeStamp : performance.now();
+    var sample = { x: lp.x, y: lp.y, t: t, pressure: e.pressure || 0 };
+    var pts = current.points;
+    var prev = pts.length ? pts[pts.length - 1] : null;
+    if (prev && dist(prev, sample) < 0.6) return; // ignore jitter
+    var prevRaw = lastInput;
+    var w = widthFor(sample, prevRaw, e.pointerType);
+    lastInput = { x: sample.x, y: sample.y, t: sample.t, w: w };
+    pts.push({ x: sample.x, y: sample.y, w: w });
+  }
+
+  canvas.addEventListener('pointerdown', function (e) {
+    if (activePointerId !== null) return;           // one stroke at a time (ignore extra fingers/palm)
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    activePointerId = e.pointerId;
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+    current = { color: penColor, points: [] };
+    lastInput = null;
+    addSample(e);
+    redraw();
+  });
+
+  canvas.addEventListener('pointermove', function (e) {
+    if (activePointerId !== e.pointerId || !current) return;
+    e.preventDefault();
+    var events = (typeof e.getCoalescedEvents === 'function') ? e.getCoalescedEvents() : null;
+    if (events && events.length) {
+      for (var i = 0; i < events.length; i++) addSample(events[i]);
+    } else {
+      addSample(e);
+    }
+    redraw();
+  });
+
+  function endStroke(e) {
+    if (activePointerId !== e.pointerId || !current) return;
+    if (e.type === 'pointerup') addSample(e);
+    strokes.push(current);
+    current = null;
+    activePointerId = null;
+    lastInput = null;
+    try { canvas.releasePointerCapture(e.pointerId); } catch (err) {}
+    setStatus('');
+    redraw();
+  }
+  canvas.addEventListener('pointerup', endStroke);
+  canvas.addEventListener('pointercancel', endStroke);
+  canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+
+  // Block touch scrolling / pull-to-refresh that starts on the pad (older Safari ignores touch-action).
+  ['touchstart', 'touchmove'].forEach(function (type) {
+    canvas.addEventListener(type, function (e) { if (e.cancelable) e.preventDefault(); }, { passive: false });
+  });
+
+  // ---------- Controls ----------
+  undoBtn.addEventListener('click', function () {
+    if (current) { current = null; activePointerId = null; }
+    else strokes.pop();
+    setStatus('');
+    redraw();
+  });
+  clearBtn.addEventListener('click', function () {
+    strokes = [];
+    current = null;
+    activePointerId = null;
+    setStatus('');
+    redraw();
+  });
+
+  function setupSegment(selector, attr, onPick) {
+    var buttons = Array.prototype.slice.call(document.querySelectorAll(selector));
+    buttons.forEach(function (b) {
+      b.addEventListener('click', function () {
+        buttons.forEach(function (o) { o.setAttribute('aria-pressed', o === b ? 'true' : 'false'); });
+        onPick(b.getAttribute(attr));
+      });
+    });
+  }
+  setupSegment('[data-color]', 'data-color', function (v) { penColor = v; });
+  setupSegment('[data-size]', 'data-size', function (v) { penSize = v; });
+
+  // ---------- Export ----------
+  function allStrokes() {
+    return current && current.points.length ? strokes.concat([current]) : strokes;
+  }
+
+  function inkBounds() {
+    var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    allStrokes().forEach(function (st) {
+      st.points.forEach(function (p) {
+        var r = p.w / 2;
+        if (p.x - r < minX) minX = p.x - r;
+        if (p.y - r < minY) minY = p.y - r;
+        if (p.x + r > maxX) maxX = p.x + r;
+        if (p.y + r > maxY) maxY = p.y + r;
+      });
+    });
+    if (!isFinite(minX)) return null;
+    return { minX: minX, minY: minY, maxX: maxX, maxY: maxY };
+  }
+
+  var MIN_EXPORT_WIDTH = 1200;
+  var MAX_EXPORT_DIM = 8192;
+
+  // Renders the trimmed signature to an offscreen canvas.
+  // opts: { format: 'png' | 'jpeg', white: boolean }
+  function renderExport(opts) {
+    var b = inkBounds();
+    if (!b) return null;
+    var inkW = Math.max(1, b.maxX - b.minX);
+    var inkH = Math.max(1, b.maxY - b.minY);
+    var pad = Math.max(12, 0.06 * Math.max(inkW, inkH));
+    var contentW = inkW + pad * 2;
+    var contentH = inkH + pad * 2;
+
+    var scale = Math.max(dpr, 2, MIN_EXPORT_WIDTH / contentW);
+    scale = Math.min(scale, MAX_EXPORT_DIM / contentW, MAX_EXPORT_DIM / contentH);
+
+    var out = document.createElement('canvas');
+    out.width = Math.max(1, Math.round(contentW * scale));
+    out.height = Math.max(1, Math.round(contentH * scale));
+    var c = out.getContext('2d');
+
+    var opaque = opts.white || opts.format === 'jpeg';
+    if (opaque) {
+      c.fillStyle = '#ffffff';
+      c.fillRect(0, 0, out.width, out.height);
+    }
+    var offX = b.minX - pad;
+    var offY = b.minY - pad;
+    allStrokes().forEach(function (st) { drawStroke(c, st, scale, offX, offY); });
+    return out;
+  }
+
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  function fileName(ext) {
+    var d = new Date();
+    return 'signature-' + d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) +
+      '-' + pad2(d.getHours()) + pad2(d.getMinutes()) + '.' + ext;
+  }
+
+  function canvasToBlob(cnv, type, quality) {
+    return new Promise(function (resolve, reject) {
+      if (cnv.toBlob) {
+        cnv.toBlob(function (blob) { blob ? resolve(blob) : reject(new Error('Export failed')); }, type, quality);
+      } else {
+        try {
+          var data = cnv.toDataURL(type, quality);
+          var bin = atob(data.split(',')[1]);
+          var arr = new Uint8Array(bin.length);
+          for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+          resolve(new Blob([arr], { type: type }));
+        } catch (err) { reject(err); }
+      }
+    });
+  }
+
+  function exportBlob(format) {
+    var cnv = renderExport({ format: format, white: whiteBg.checked });
+    if (!cnv) return Promise.reject(new Error('Nothing drawn'));
+    return format === 'jpeg' ? canvasToBlob(cnv, 'image/jpeg', 0.95) : canvasToBlob(cnv, 'image/png');
+  }
+
+  function download(blob, name) {
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    a.rel = 'noopener';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+  }
+
+  function setStatus(msg) { statusEl.textContent = msg || ''; }
+
+  pngBtn.addEventListener('click', function () {
+    exportBlob('png').then(function (blob) {
+      var name = fileName('png');
+      download(blob, name);
+      setStatus('Saved ' + name);
+    }).catch(function () { setStatus('Draw your signature first.'); });
+  });
+
+  jpgBtn.addEventListener('click', function () {
+    exportBlob('jpeg').then(function (blob) {
+      var name = fileName('jpg');
+      download(blob, name);
+      setStatus('Saved ' + name);
+    }).catch(function () { setStatus('Draw your signature first.'); });
+  });
+
+  function supportsFileShare() {
+    try {
+      if (!navigator.share || !navigator.canShare) return false;
+      var f = new File([new Blob(['x'], { type: 'image/png' })], 'x.png', { type: 'image/png' });
+      return navigator.canShare({ files: [f] });
+    } catch (err) { return false; }
+  }
+  if (supportsFileShare()) {
+    shareBtn.hidden = false;
+    shareBtn.addEventListener('click', function () {
+      var name = fileName('png');
+      exportBlob('png').then(function (blob) {
+        var file = new File([blob], name, { type: 'image/png' });
+        if (!navigator.canShare({ files: [file] })) throw new Error('unsupported');
+        return navigator.share({ files: [file], title: 'Signature' });
+      }).then(function () {
+        setStatus('');
+      }).catch(function (err) {
+        if (err && err.name === 'AbortError') return; // user closed the share sheet
+        setStatus('Sharing is not available here. Use Download PNG instead.');
+      });
+    });
+  }
+
+  var canCopyImage = !!(navigator.clipboard && typeof navigator.clipboard.write === 'function' && typeof window.ClipboardItem === 'function');
+  if (canCopyImage) {
+    copyBtn.hidden = false;
+    copyBtn.addEventListener('click', function () {
+      try {
+        // Pass a promise so Safari keeps the user-gesture for the clipboard write.
+        var item = new ClipboardItem({ 'image/png': exportBlob('png') });
+        navigator.clipboard.write([item]).then(function () {
+          setStatus('Image copied.');
+        }).catch(function () {
+          setStatus('Copy is not available here. Use Download PNG instead.');
+        });
+      } catch (err) {
+        setStatus('Copy is not available here. Use Download PNG instead.');
+      }
+    });
+  }
+
+  // ---------- Keyboard shortcuts ----------
+  document.addEventListener('keydown', function (e) {
+    var mod = e.metaKey || e.ctrlKey;
+    if (mod && !e.shiftKey && (e.key === 'z' || e.key === 'Z')) {
+      if (!undoBtn.disabled) { e.preventDefault(); undoBtn.click(); }
+    }
+  });
+
+  // ---------- Init ----------
+  if (typeof ResizeObserver === 'function') {
+    new ResizeObserver(resize).observe(wrap);
+  } else {
+    window.addEventListener('resize', resize);
+    window.addEventListener('orientationchange', resize);
+  }
+  resize();
+})();
+</script>
+</body>
+</html>

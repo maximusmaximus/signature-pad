@@ -1,0 +1,4 @@
+# Never commit signature exports
+*.png
+*.jpg
+*.jpeg
